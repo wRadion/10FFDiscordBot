@@ -97,7 +97,9 @@ If you're not happy with your WPM roles (if you wish to use your average instead
 ```
 Even though I can have the **170-179 WPM** and the **140-149 WPM (Advanced)** roles with the max detected scores, the command above will give me the **150-159 WPM** and **130-139 WPM (Advanced)** roles.
 
-Obviously, you can't request a WPM role that is higher that your highest score. The bot only sees your last **400 tests** (normal and advanced).
+Obviously, you can't request a WPM role that is higher that your highest score. The bot only sees your last **200 tests** of the language (normal and advanced combined). If none of them are normal (or advanced) tests, your normal (or advanced) WPM and Verified roles are left unchanged.
+
+The bot never lowers your WPM roles by itself: if your best score in that history is lower than your current role, the role is left unchanged. To get a lower role (e.g. your average), request it explicitly with `wpm` / `wpm_advanced`.
 
 #### Competitions
 

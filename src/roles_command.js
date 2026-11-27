@@ -101,15 +101,19 @@ module.exports = {
         }
       }
 
+      // Extra information (e.g. a WPM role left unchanged because of missing test history)
+      const notes = roles.notes.length > 0 ? `\n\n${roles.notes.map(n => `:warning: ${n}`).join('\n')}` : '';
+
       if (addedRoles.length > 0 || removedRoles.length > 0) {
         // If there are roles added/removed
         await respond({
           embeds: [{
             color: colors.success,
             description:
-              `:white_check_mark: **Success!**\n\n` +
+              (`:white_check_mark: **Success!**\n\n` +
               (addedRoles.length > 0 ? `The following roles were __added__:\n${addedRoles.map(r => `- **${r}**`).join('\n')}\n\n` : '') +
-              (removedRoles.length > 0 ? `The following roles were __removed__:\n${removedRoles.map(r => `- **${r}**`).join('\n')}` : '')
+              (removedRoles.length > 0 ? `The following roles were __removed__:\n${removedRoles.map(r => `- **${r}**`).join('\n')}` : '')).trimEnd() +
+              notes
           }]
         });
       } else {
@@ -117,7 +121,7 @@ module.exports = {
         await respond({
           embeds: [{
             color: colors.info,
-            description: ":information_source: Your roles are up to date! _(No roles to add or remove)_"
+            description: ":information_source: Your roles are up to date! _(No roles to add or remove)_" + notes
           }]
         });
       }

@@ -70,7 +70,11 @@ async function getUserInfos(user, url, langId, compUrl, logFunction) {
     // Set max WPMs user infos
     userInfos.maxNorm = wpms.find(w => w.mode === 'normal')?.wpm ?? 0;
     userInfos.maxAdv = wpms.find(w => w.mode === 'advanced')?.wpm ?? 0;
-    logFunction("wpms fetched");
+    // The history only contains the last tests of the language (normal and advanced combined),
+    // so a mode can have no entry at all even if the user did tests in that mode.
+    userInfos.hasNorm = wpms.some(w => w.mode === 'normal');
+    userInfos.hasAdv = wpms.some(w => w.mode === 'advanced');
+    logFunction(`wpms fetched (hasNorm=${userInfos.hasNorm}, hasAdv=${userInfos.hasAdv})`);
 
     // Get competition wpm (if any is given)
     // if (compUrl) {
@@ -143,8 +147,25 @@ module.exports = {
         const rolesToUpdate = {};
         rolesToUpdate.toAdd = [];
         rolesToUpdate.toRemove = [];
+        rolesToUpdate.notes = [];
+
+        // If a mode has no entry in the test history, we can't know the user's WPM for that mode:
+        // its WPM and Verified roles are left untouched.
+        const { hasNorm, hasAdv } = userInfos;
+        if (!hasNorm) {
+          if (norm) throw new Error(`No **normal** test found in your recent test history, so your **${norm} WPM** request can't be verified.;;🚫`);
+          logFunction('No normal test in history: normal WPM roles left untouched.');
+          rolesToUpdate.notes.push('No **normal** test found in your recent test history: your normal WPM role was left unchanged.');
+        }
+        if (!hasAdv) {
+          if (adv) throw new Error(`No **advanced** test found in your recent test history, so your **${adv} WPM (Advanced)** request can't be verified.;;🚫`);
+          logFunction('No advanced test in history: advanced WPM roles left untouched.');
+          rolesToUpdate.notes.push('No **advanced** test found in your recent test history: your advanced WPM role was left unchanged.');
+        }
 
         // Set automatically max norm/adv if none was requested
+        const normRequested = !!norm;
+        const advRequested = !!adv;
         if (!norm) norm = userInfos.maxNorm;
         if (!adv) adv = userInfos.maxAdv;
 
@@ -165,20 +186,37 @@ module.exports = {
         const oldRoles = [];
         const newRoles = [];
 
-        // WPM roles
-        newRoles.push(norm > 0 ? ROLES.norm[`${norm * 10}-${(norm * 10) + 9}`] : null);
-        newRoles.push(adv > 0 ? ROLES.adv[`${adv * 10}-${(adv * 10) + 9}`] : null);
+        // WPM roles. The current role is kept (old === new means no change) when:
+        // - the mode has no entry in the test history
+        // - the detected max WPM is lower than the current role and no WPM was explicitly requested
+        //   (the history only contains the last tests, so it doesn't mean the user got slower)
         const oldNormRoleIndex = Object.values(ROLES.norm).findIndex(role => currentRoles.includes(role));
         const oldAdvRoleIndex = Object.values(ROLES.adv).findIndex(role => currentRoles.includes(role));
-        oldRoles.push(oldNormRoleIndex > -1 ? Object.values(ROLES.norm)[oldNormRoleIndex] : null);
-        oldRoles.push(Object.values(ROLES.adv).find(role => currentRoles.includes(role)));
-
-        // Remove Verified if new WPM > old WPM
+        const oldNormRole = oldNormRoleIndex > -1 ? Object.values(ROLES.norm)[oldNormRoleIndex] : null;
+        const oldAdvRole = oldAdvRoleIndex > -1 ? Object.values(ROLES.adv)[oldAdvRoleIndex] : null;
         const oldNormWpm = oldNormRoleIndex > -1 ? parseInt(Object.keys(ROLES.norm)[oldNormRoleIndex].split('-')[0]) : 0;
         const oldAdvWpm = oldAdvRoleIndex > -1 ? parseInt(Object.keys(ROLES.adv)[oldAdvRoleIndex].split('-')[0]) : 0;
-        const removeVerified = currentRoles.includes(ROLES.verified) && ((norm * 10) > oldNormWpm);
+
+        const keepNorm = !hasNorm || (!normRequested && oldNormRole && (norm * 10) < oldNormWpm);
+        const keepAdv = !hasAdv || (!advRequested && oldAdvRole && (adv * 10) < oldAdvWpm);
+        if (hasNorm && keepNorm) {
+          logFunction(`Detected normal WPM (${userInfos.maxNorm}) lower than current role (${oldNormWpm}): normal WPM role left untouched.`);
+          rolesToUpdate.notes.push(`Your best recent normal score (**${userInfos.maxNorm} WPM**) is lower than your current role: your normal WPM role was left unchanged.`);
+        }
+        if (hasAdv && keepAdv) {
+          logFunction(`Detected advanced WPM (${userInfos.maxAdv}) lower than current role (${oldAdvWpm}): advanced WPM role left untouched.`);
+          rolesToUpdate.notes.push(`Your best recent advanced score (**${userInfos.maxAdv} WPM**) is lower than your current role: your advanced WPM role was left unchanged.`);
+        }
+
+        newRoles.push(keepNorm ? oldNormRole : (norm > 0 ? ROLES.norm[`${norm * 10}-${(norm * 10) + 9}`] : null));
+        newRoles.push(keepAdv ? oldAdvRole : (adv > 0 ? ROLES.adv[`${adv * 10}-${(adv * 10) + 9}`] : null));
+        oldRoles.push(oldNormRole);
+        oldRoles.push(oldAdvRole);
+
+        // Remove Verified if new WPM > old WPM
+        const removeVerified = hasNorm && currentRoles.includes(ROLES.verified) && ((norm * 10) > oldNormWpm);
         if (removeVerified) rolesToUpdate.toRemove.push(ROLES.verified);
-        const removeVerifiedAdv = currentRoles.includes(ROLES.verifiedAdv) && ((adv * 10) > oldAdvWpm);
+        const removeVerifiedAdv = hasAdv && currentRoles.includes(ROLES.verifiedAdv) && ((adv * 10) > oldAdvWpm);
         if (removeVerifiedAdv) rolesToUpdate.toRemove.push(ROLES.verifiedAdv);
 
         // Tests/Compets Taken roles
