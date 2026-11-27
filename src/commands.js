@@ -7,7 +7,7 @@ module.exports = [
     .setDescription('Update your roles using your 10FastFingers profile')
     .addStringOption(option => option
       .setName('profile')
-      .setDescription('Your 10FF profile URL (e.g. https://10fastfingers.com/user/209050/)')
+      .setDescription('Your 10FF profile URL (e.g. https://10fastfingers.com/user/wradion/)')
       .setRequired(true))
     .addStringOption(option => option
       .setName('language')

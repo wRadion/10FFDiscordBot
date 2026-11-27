@@ -38,8 +38,10 @@ Usage:
 
 Example:
 ```
-/roles profile:https://10fastfingers.com/user/209050/
+/roles profile:https://10fastfingers.com/user/wradion/
 ```
+
+Your profile URL looks like `https://10fastfingers.com/user/<username>/` or `https://10fastfingers.com/<lang>/user/<username>/` (e.g. `https://10fastfingers.com/fr/user/wradion/`).
 
 Optional parameters:
 - `language`: the language to use for your WPM roles (see [Language](#language))
@@ -91,7 +93,7 @@ The bot can **remove** a role from you if your profile don't meet the new requir
 
 If you're not happy with your WPM roles (if you wish to use your average instead of your max), you can specify your requested roles for normal and advanced:
 ```
-/roles profile:https://10fastfingers.com/user/209050/ wpm:150 wpm_advanced:130
+/roles profile:https://10fastfingers.com/user/wradion/ wpm:150 wpm_advanced:130
 ```
 Even though I can have the **170-179 WPM** and the **140-149 WPM (Advanced)** roles with the max detected scores, the command above will give me the **150-159 WPM** and **130-139 WPM (Advanced)** roles.
 
@@ -105,7 +107,7 @@ For now, the competitions are not read by the bot. But it will (soon?) be possib
 
 If your main language (the language in which you did the most tests) is not the language you wish to use for your WPM roles, you can specify it in the command:
 ```
-/roles profile:https://10fastfingers.com/user/209050/ language:english
+/roles profile:https://10fastfingers.com/user/wradion/ language:english
 ```
 
 All languages are supported. The `language` parameter suggests the language names as you type.
