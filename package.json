@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index",
-    "lint": "eslint index.js src/request_queue.js src/roles_command.js src/roles_updater.js",
+    "lint": "eslint index.js src/commands.js src/request_queue.js src/roles_command.js src/roles_updater.js",
     "test": "npm run lint"
   },
   "repository": {

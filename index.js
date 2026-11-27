@@ -5,18 +5,21 @@ const {
   Client,
   Events,
   GatewayIntentBits,
+  MessageFlags,
   Partials,
 } = require('discord.js');
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
+    // Needed to delete messages of muted users (no message content required)
     GatewayIntentBits.GuildMessages,
+    // Admin commands sent by DM (bots still receive the content of DMs without the Message Content intent)
     GatewayIntentBits.DirectMessages,
-    GatewayIntentBits.MessageContent,
   ],
   partials: [Partials.Channel],
 });
 const RequestQueue = require('./src/request_queue');
+const COMMANDS = require('./src/commands');
 // const LeaderboardWatcher = require('./src/leaderboard_watcher');
 //const CompCreator = require('./src/comp_creator');
 
@@ -24,6 +27,10 @@ const config = require('./data/config.json');
 const LANGUAGES = require('./data/languages.json');
 const COLORS = require('./data/colors.json');
 const ROLES = require('./data/roles.json');
+
+const PROFILE_URL_REGEX = /^https:\/\/10fastfingers\.com\/([a-z-]{2,5}\/)?user\/.+\/?$/;
+const COMPETITION_URL_REGEX = /^https:\/\/10fastfingers\.com\/competition\/[a-f0-9]+\/?$/;
+const HELP_URL = 'https://github.com/wRadion/10FFDiscordBot';
 
 let server;
 let queue;
@@ -43,6 +50,14 @@ client.once(Events.ClientReady, async () => {
   autoRolesChannel = await server.channels.fetch(config.channels.autoRoles);
   if (!autoRolesChannel?.isTextBased()) {
     throw new Error(`Configured auto-roles channel ${config.channels.autoRoles} is not text-based`);
+  }
+
+  // Register slash commands on the guild (guild commands are updated instantly)
+  try {
+    await server.commands.set(COMMANDS);
+    console.log(`Registered slash commands: ${COMMANDS.map(c => `/${c.name}`).join(', ')}`);
+  } catch (error) {
+    console.error('Could not register slash commands. Make sure the bot was invited with the `applications.commands` scope.', error);
   }
 
   // Initialize RequestQueue
@@ -81,6 +96,14 @@ process.on('SIGINT', () => {
   process.exit();
 });
 
+function isAdmin(userId) {
+  return [config.users.wradion, ...Object.values(config.moderators)].includes(userId);
+}
+
+/*
+ * Messages: only used for admin commands sent by DM and to delete messages of muted users.
+ */
+
 client.on(Events.MessageCreate, message => {
   void handleMessage(message).catch(error => {
     console.error('Failed to process Discord message:', error);
@@ -98,185 +121,197 @@ async function handleMessage(message) {
     return;
   }
 
-  if (message.channel.type === ChannelType.DM && [config.users.wradion, ...Object.values(config.moderators)].includes(user.id)) {
-    if (message.content === 'disable') {
-      console.debug('Disabling the bot...');
-      await autoRolesChannel.send({
-        embeds: [{
-          color: COLORS.warning,
-          description: '⚠ Bot is now disabled due to maintenance.'
-        }]
-      });
-      await autoRolesChannel.permissionOverwrites.edit(server.roles.everyone, { SendMessages: false });
-      console.debug('Bot disabled.');
-      return;
-    } else if (message.content === 'enable') {
-      console.debug('Enabling the bot...');
-      await autoRolesChannel.permissionOverwrites.edit(server.roles.everyone, { SendMessages: null });
-      await autoRolesChannel.send({
-        embeds: [{
-          color: COLORS.success,
-          description: ':white_check_mark: Bot is now enabled!'
-        }]
-      });
-      console.debug('Bot enabled!');
-      return;
-    } else if (message.content.startsWith('mute')) {
-      const paramId = message.content.split(' ')[1];
-      mutedUsers.push(paramId);
-      return;
-    } else if (message.content.startsWith('run 1')) {
-      console.log('Starting the leaderboard watcher manually...');
-      console.log('First batch');
-      await message.reply('Starting the leaderboard, first batch (0, 28)...');
-      await leaderboardWatcher.start(0, 28);
-      await message.reply('Done');
-      console.log('First batch done.');
-    } else if (message.content.startsWith('run 2')) {
-      console.log('Starting the leaderboard watcher manually...');
-      console.log('Second batch');
-      await message.reply('Starting the leaderboard, second batch (28, 57)...');
-      await leaderboardWatcher.start(28, 57);
-      await message.reply('Done');
-      console.log('Second batch done.');
-      return;
-    } /*else if (message.content.startsWith('comp')) {
-      const args = message.content.split(/\s+/);
-      args.shift();
-      CompCreator.createComp(args[0]);
-    }*/
-  } else if (process.env.NODE_ENV !== 'production' || (message.channel.id !== config.channels.autoRoles && message.channel.id !== config.channels.rolesRequest)) {
-    return;
-  }
+  if (message.channel.type !== ChannelType.DM || !isAdmin(user.id)) return;
 
-  // Get Command name and Args
-  const args = message.content.split(/\s+/);
-  const command = args.shift();
-
-  // Create DM channel if needed
-  let dm;
-  let member = await server.members.fetch(user.id);
-
-  try {
-    dm = await user.createDM();
-  } catch (e) {
-    console.debug(`[${user.username}] Could not create DM channel - ${e.name}: ${e.message}`);
-  }
-
-  async function send(msg) {
-    try {
-      return await dm.send(msg);
-    } catch (e) {
-      // User can't recieve DMs
-      console.debug(`[${user.username}] ${e.name}: ${e.message}`);
-      await message.react('💬');
-    }
-  }
-
-  // Command `!roles`
-  if (command !== '!roles' && command !== '!rolesclear') {
-    if (message.channel.id === config.channels.autoRoles) {
-      // Command is not !roles, channel is right channel
-      if (user.id !== client.user.id && user.id !== config.users.wradion) {
-        // Command is not !roles, channel is right channel, user is not bot or wRadion
-        await send({
-          embeds: [{
-            color: COLORS.error,
-            description: `:no_entry: You can only use the \`!roles\` command inside the ${autoRolesChannel} channel.`
-          }]
-        });
-        await message.delete();
-        return;
-      } else {
-        // Command is not !roles, channel is right channel, user is bot or wRadion
-        return;
-      }
-    } else {
-      // Command is not !roles, channel is wrong channel
-      return;
-    }
-  } else if (message.channel.id === config.channels.rolesRequest) {
-    // Command is !roles, channel is rolesRequest channel
-    await send({
+  if (message.content === 'disable') {
+    console.debug('Disabling the bot...');
+    await autoRolesChannel.send({
       embeds: [{
-        color: COLORS.error,
-        description: `:no_entry: You must use the \`!roles\` command inside the ${autoRolesChannel} channel.`
+        color: COLORS.warning,
+        description: '⚠ Bot is now disabled due to maintenance.'
       }]
     });
-    await message.delete();
-    return;
-  }
+    await autoRolesChannel.permissionOverwrites.edit(server.roles.everyone, { UseApplicationCommands: false });
+    console.debug('Bot disabled.');
+  } else if (message.content === 'enable') {
+    console.debug('Enabling the bot...');
+    await autoRolesChannel.permissionOverwrites.edit(server.roles.everyone, { UseApplicationCommands: null });
+    await autoRolesChannel.send({
+      embeds: [{
+        color: COLORS.success,
+        description: ':white_check_mark: Bot is now enabled!'
+      }]
+    });
+    console.debug('Bot enabled!');
+  } else if (message.content.startsWith('mute')) {
+    const paramId = message.content.split(' ')[1];
+    mutedUsers.push(paramId);
+  } else if (message.content.startsWith('run 1')) {
+    console.log('Starting the leaderboard watcher manually...');
+    console.log('First batch');
+    await message.reply('Starting the leaderboard, first batch (0, 28)...');
+    await leaderboardWatcher.start(0, 28);
+    await message.reply('Done');
+    console.log('First batch done.');
+  } else if (message.content.startsWith('run 2')) {
+    console.log('Starting the leaderboard watcher manually...');
+    console.log('Second batch');
+    await message.reply('Starting the leaderboard, second batch (28, 57)...');
+    await leaderboardWatcher.start(28, 57);
+    await message.reply('Done');
+    console.log('Second batch done.');
+  } /*else if (message.content.startsWith('comp')) {
+    const args = message.content.split(/\s+/);
+    args.shift();
+    CompCreator.createComp(args[0]);
+  }*/
+}
 
-  // Ignore banned users
-  if (Object.values(config.bannedUsers).some(id => user.id === id)) {
-    await message.react('🔇');
-    return;
-  }
+/*
+ * Slash commands: /roles and /rolesclear
+ */
 
-  console.debug(`User ${user.username} issued command \`${message}\``);
-
-  if (command === '!rolesclear') {
+client.on(Events.InteractionCreate, interaction => {
+  void handleInteraction(interaction).catch(async error => {
+    console.error('Failed to process Discord interaction:', error);
+    if (!interaction.isChatInputCommand()) return;
+    const payload = errorPayload('An unexpected error occurred. Please try again later');
     try {
+      if (interaction.deferred || interaction.replied) await interaction.editReply(payload);
+      else await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+    } catch {
+      // Nothing more we can do.
+    }
+  });
+});
+
+function errorPayload(error) {
+  return {
+    embeds: [{
+      color: COLORS.error,
+      description: `:x: **Error:** ${error}.\n\n` +
+        `Please read ${HELP_URL} for more help.`
+    }]
+  };
+}
+
+function formatLanguageName(name) {
+  const spaced = name.replace(/_/g, ' ');
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+async function handleInteraction(interaction) {
+  if (interaction.isAutocomplete()) {
+    if (interaction.commandName !== 'roles') return;
+    const focused = interaction.options.getFocused(true);
+    if (focused.name !== 'language') return;
+    const search = focused.value.toLowerCase().replace(/\s+/g, '_');
+    await interaction.respond(
+      LANGUAGES
+        .filter(l => l !== null && l.name.includes(search))
+        .slice(0, 25)
+        .map(l => ({ name: formatLanguageName(l.name), value: l.name }))
+    );
+    return;
+  }
+
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName !== 'roles' && interaction.commandName !== 'rolesclear') return;
+
+  const user = interaction.user;
+
+  async function replyError(error) {
+    await interaction.reply({ ...errorPayload(error), flags: MessageFlags.Ephemeral });
+  }
+
+  if (!server || !queue) {
+    await replyError('The bot is starting, please retry in a few seconds');
+    return;
+  }
+
+  if (interaction.guildId !== config.guildId) {
+    await replyError('This command can only be used in the 10FF Discord server');
+    return;
+  }
+
+  if (process.env.NODE_ENV !== 'production') {
+    // In development, only admins can use the commands (in any channel)
+    if (!isAdmin(user.id)) {
+      await replyError('The bot is currently in development mode');
+      return;
+    }
+  } else if (interaction.channelId !== config.channels.autoRoles) {
+    await replyError(`You can only use the \`/${interaction.commandName}\` command inside the ${autoRolesChannel} channel`);
+    return;
+  }
+
+  // Ignore banned/muted users
+  if (Object.values(config.bannedUsers).includes(user.id) || mutedUsers.includes(user.id)) {
+    await interaction.reply({
+      embeds: [{
+        color: COLORS.error,
+        description: '🔇 You are not allowed to use this command.'
+      }],
+      flags: MessageFlags.Ephemeral
+    });
+    return;
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const member = await server.members.fetch(user.id);
+  const options = interaction.options;
+
+  console.debug(`User ${user.username} issued command \`/${interaction.commandName}\` ${options.data.map(o => `${o.name}:${o.value}`).join(' ')}`);
+
+  if (interaction.commandName === 'rolesclear') {
+    try {
+      const removedRoles = [];
       for (const role of member.roles.cache.values()) {
         const rid = role.id.toString();
         if (Object.values(ROLES.norm).includes(rid) || Object.values(ROLES.adv).includes(rid) || rid == ROLES.verified || rid == ROLES.verifiedAdv) {
           await member.roles.remove(role.id);
+          removedRoles.push(role.name);
         }
       }
-      await message.react('✅');
+      await interaction.editReply({
+        embeds: [{
+          color: COLORS.success,
+          description: removedRoles.length > 0
+            ? `:white_check_mark: The following roles were __removed__:\n${removedRoles.map(r => `- **${r}**`).join('\n')}`
+            : ':information_source: You have no WPM or Verified roles to remove.'
+        }]
+      });
     } catch (error) {
       console.error(error);
-      await message.react('❌');
+      await interaction.editReply(errorPayload('Could not remove your roles'));
     }
     return;
   }
 
-  // Init command
-  let url, language, norm, adv, compUrl;
+  // Command `/roles`
+  const url = options.getString('profile', true).trim();
+  const language = options.getString('language')?.trim().toLowerCase().replace(/\s+/g, '_');
+  const norm = options.getInteger('wpm') ?? undefined;
+  const adv = options.getInteger('wpm_advanced') ?? undefined;
+  const compUrl = options.getString('competition')?.trim();
+
+  // Params validation (WPM ranges are enforced by Discord)
   let error = null;
+  if (!PROFILE_URL_REGEX.test(url)) error = 'Invalid 10FF Profile URL';
+  else if (language && !LANGUAGES.find(l => l !== null && l.name === language)) error = `Language \`${language}\` doesn't exist or is not supported`;
+  else if (compUrl && !COMPETITION_URL_REGEX.test(compUrl)) error = 'Invalid 10FF Competition URL';
 
-  // Automatic params assignment
-  for (const arg of args) {
-    if (arg.match(/^https:\/\/10fastfingers\.com\/([a-z-]{2,5}\/)?user\/.+\/?$/)) {
-      url = arg;
-    } else if (arg.match(/^[a-zA-Z_]+$/)) {
-      language = arg.toLowerCase();
-    } else if (arg.match(/^\d{1,3}$/)) {
-      if (!norm) norm = parseInt(arg);
-      else if (!adv) adv = parseInt(arg);
-      else error = `Unrecognized command argument: '${arg}'`;
-    } else if (arg.match(/^https:\/\/10fastfingers\.com\/competition\/[a-f0-9]+\/?$/)) {
-      compUrl = arg;
-    } else error = `Unrecognized command argument: '${arg}'`;
-  }
-
-  // Params validation
-  if (!error) {
-    if (!url) error = "Invalid or missing 10FF Profile URL";
-    else if (language && !LANGUAGES.find(l => l !== null && l.name === language)) error = `Language \`${language}\` doesn't exist or is not supported`;
-    else if (0 > norm || norm >= 250) error = 'Normal WPM should be between 0 and 250';
-    else if (0 > adv || adv >= 220) error = 'Advanced WPM should be between 0 and 220';
-  }
-
-  // Display error and return if any
   if (error) {
-    await send({
-      embeds: [{
-        color: COLORS.error,
-        description: `:x: **Error:** ${error}.\n\n` +
-          `Please read https://github.com/wRadion/10FFDiscordBot for more help.`
-      }]
-    });
-    if (message.channel.type !== ChannelType.DM) await message.delete();
+    await interaction.editReply(errorPayload(error));
     return;
   }
 
   // Add command to queue
   const position = queue.enqueue({
+    interaction: interaction,
     user: user,
     member: member,
-    message: message,
-    dm: dm,
     url: url,
     langId: language ? LANGUAGES.findIndex(l => l !== null && l.name === language) : 0, // Get language id
     norm: norm,
@@ -285,7 +320,7 @@ async function handleMessage(message) {
   });
 
   if (position > 0) {
-    await send({
+    await interaction.editReply({
       embeds: [{
         color: COLORS.info,
         description: `:information_source: Your request has been registered. You're in position **#${position}** in the queue.`

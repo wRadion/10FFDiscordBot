@@ -3,44 +3,48 @@ const rolesUpdater = require('./roles_updater');
 const config = require('../data/config.json');
 const colors = require('../data/colors.json');
 
+// Interaction tokens are valid for 15 minutes, keep a safety margin.
+const INTERACTION_REPLY_TIMEOUT = 14 * 60 * 1000;
+
 module.exports = {
-  async execute(server, { user, member, message, dm, url, langId, norm, adv, compUrl }) {
+  async execute(server, { interaction, user, member, url, langId, norm, adv, compUrl }) {
     const startTime = Date.now();
 
-      // Send main message
-      let botMessage;
-      try {
-        logFunction('Sending processing DM...');
-        botMessage = await dm.send({
-          embeds: [{
-            color: colors.waiting,
-            description: `:hourglass: **Processing your request. Please wait...**`
-          }]
-        });
-      } catch (e) {
-        // User can't recieve DMs
-        botMessage = null;
-        console.debug(`[${user.username}] ${e.name}: ${e.message}`);
+    // Setup log function
+    function logFunction(msg) { console.log(`[${user.username}] ${msg}`); }
+
+    // Edit the (ephemeral) command reply. If the interaction expired (request waited too long in the queue),
+    // fall back to a DM when `dmFallback` is set.
+    async function respond(msg, { dmFallback = true } = {}) {
+      if (Date.now() - interaction.createdTimestamp < INTERACTION_REPLY_TIMEOUT) {
         try {
-          await message.react('💬');
-        } catch {
-          // A reaction is optional feedback when DMs are unavailable.
-        }
-      }
-
-      async function editMessage(msg) {
-        if (!botMessage) {
-          logFunction('Skipping DM edit: processing DM is unavailable.');
+          logFunction('Editing command reply...');
+          await interaction.editReply(msg);
+          logFunction('Command reply updated.');
           return;
+        } catch (e) {
+          logFunction(`Could not edit command reply - ${e.name}: ${e.message}`);
         }
-        logFunction('Editing response DM...');
-        await botMessage.edit(msg);
-        logFunction('Response DM updated.');
       }
+      if (!dmFallback) return;
+      try {
+        logFunction('Sending response by DM...');
+        const dm = await user.createDM();
+        await dm.send(msg);
+        logFunction('Response DM sent.');
+      } catch (e) {
+        // User can't receive DMs
+        logFunction(`Could not send DM - ${e.name}: ${e.message}`);
+      }
+    }
 
-      // Setup log function
-      function logFunction(msg) { console.log(`[${user.username}] ${msg}`); }
-      logFunction('Processing request...');
+    logFunction('Processing request...');
+    await respond({
+      embeds: [{
+        color: colors.waiting,
+        description: `:hourglass: **Processing your request. Please wait...**`
+      }]
+    }, { dmFallback: false });
 
     try {
       // Get roles (ids) to add/remove
@@ -73,7 +77,7 @@ module.exports = {
       const addedRoles = [];
       const removedRoles = [];
 
-        // Add roles to add
+      // Add roles to add
       for (const id of roles.toAdd) {
         logFunction(`Fetching role ${id} to add...`);
         const role = await server.roles.fetch(id);
@@ -85,7 +89,7 @@ module.exports = {
         }
       }
 
-        // Remove roles to remove
+      // Remove roles to remove
       for (const id of roles.toRemove) {
         logFunction(`Fetching role ${id} to remove...`);
         const role = await server.roles.fetch(id);
@@ -98,75 +102,53 @@ module.exports = {
       }
 
       if (addedRoles.length > 0 || removedRoles.length > 0) {
-          // If there are roles added/removed
-        await editMessage({
+        // If there are roles added/removed
+        await respond({
           embeds: [{
-              color: colors.success,
-              description:
-                `:white_check_mark: **Success!**\n\n` +
-                (addedRoles.length > 0 ? `The following roles were __added__:\n${addedRoles.map(r => `- **${r}**`).join('\n')}\n\n` : '') +
-                (removedRoles.length > 0 ? `The following roles were __removed__:\n${removedRoles.map(r => `- **${r}**`).join('\n')}` : '')
+            color: colors.success,
+            description:
+              `:white_check_mark: **Success!**\n\n` +
+              (addedRoles.length > 0 ? `The following roles were __added__:\n${addedRoles.map(r => `- **${r}**`).join('\n')}\n\n` : '') +
+              (removedRoles.length > 0 ? `The following roles were __removed__:\n${removedRoles.map(r => `- **${r}**`).join('\n')}` : '')
           }]
         });
       } else {
-          // Else if there are no roles to add/remove
-        await editMessage({
+        // Else if there are no roles to add/remove
+        await respond({
           embeds: [{
-              color: colors.info,
-              description: ":information_source: Your roles are up to date! _(No roles to add or remove)_"
+            color: colors.info,
+            description: ":information_source: Your roles are up to date! _(No roles to add or remove)_"
           }]
         });
       }
 
       logFunction(`Done (${(Date.now() - startTime)/1000} sec)`);
-      logFunction('Adding success reaction...');
-      await message.react('✅');
     } catch (error) {
-        // callback Error
-        logFunction(`Error: ${error}`);
-        logFunction(`Error details: status=${error?.response?.status ?? error?.status ?? 'unknown'}, code=${error?.code ?? 'unknown'}`);
+      // callback Error
+      logFunction(`Error: ${error}`);
+      logFunction(`Error details: status=${error?.response?.status ?? error?.status ?? 'unknown'}, code=${error?.code ?? 'unknown'}`);
 
-        let error_cut = null;
-        let emoji = null;
-        const split = (error instanceof Error ? error.message : String(error)).split(';;');
-        error_cut = split[0];
-        if (split.length > 1) emoji = split[1];
+      const split = (error instanceof Error ? error.message : String(error)).split(';;');
+      const errorCut = split[0];
+      const emoji = split.length > 1 ? split[1] : null;
 
-        if (emoji === "👤") {
-          logFunction('Sending profile ownership error to the command channel...');
-          await message.channel.send(
-              `👤 :x: ${member}: Please copy this: \`${member.user.tag}\` or this \`${member.user.id}\` in your **10FF profile description** so I can verify that this 10FF profile is yours.`
-          );
-        } else if (emoji === "0⃣") {
-          logFunction('Sending missing tests error to the command channel...');
-          await message.channel.send(
-              `0⃣ :x: ${member}: You have to do **at least one test** to have a WPM role (competitions don't count).`
-          );
-        }
+      let hint = '';
+      if (emoji === "👤") {
+        hint = `👤 Please copy this: \`${user.tag}\` or this: \`${user.id}\` in your **10FF profile description** so I can verify that this 10FF profile is yours.\n\n`;
+      } else if (emoji === "0⃣") {
+        hint = `0⃣ You have to do **at least one test** to have a WPM role (competitions don't count).\n\n`;
+      }
 
-      await editMessage({
+      await respond({
         embeds: [{
-            color: colors.error,
-            description: `:x: **Error:** ${error_cut}\n\n` +
-              `Please read https://github.com/wRadion/10FFDiscordBot for more help or contact **@wRadion** if this issue persist.`
+          color: colors.error,
+          description: `:x: ${emoji && !hint ? `${emoji} ` : ''}**Error:** ${errorCut}\n\n` +
+            hint +
+            `Please read https://github.com/wRadion/10FFDiscordBot for more help or contact **@wRadion** if this issue persist.`
         }]
       });
 
-        logFunction(`Done (${(Date.now() - startTime)/1000} sec)`);
-        if (emoji) {
-          try {
-            logFunction(`Adding error hint reaction: ${emoji}`);
-            await message.react(emoji);
-          } catch {
-            // A reaction is optional feedback.
-          }
-        }
-        try {
-          logFunction('Adding failure reaction...');
-          await message.react('❌');
-        } catch {
-          // A reaction is optional feedback.
-        }
+      logFunction(`Done (${(Date.now() - startTime)/1000} sec)`);
     }
   },
 };

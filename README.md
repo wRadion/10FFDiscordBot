@@ -28,25 +28,32 @@
 ### Hosting requirements
 
 - Node.js 18.17 or newer.
-- Enable **Message Content Intent** on the bot's **Bot** page in the Discord Developer Portal. The bot uses message-based commands and cannot read command text without this privileged intent.
+- The bot uses **slash commands**, so the privileged **Message Content Intent** is not needed. The bot must be invited with the `bot` and `applications.commands` scopes. Commands are registered on the guild automatically when the bot starts.
+- Users need the **Use Application Commands** permission in the **#auto-roles** channel. **Send Messages** can be disabled there. The `disable`/`enable` DM admin commands toggle **Use Application Commands** for `@everyone` in that channel.
 
 Usage:
 ```
-!roles <your 10FF profile URL>
+/roles profile:<your 10FF profile URL>
 ```
 
 Example:
 ```
-!roles https://10fastfingers.com/user/209050/
+/roles profile:https://10fastfingers.com/user/209050/
 ```
 
-The command only works in the **#auto-roles** channel.
+Optional parameters:
+- `language`: the language to use for your WPM roles (see [Language](#language))
+- `wpm` / `wpm_advanced`: the WPM roles you want, if lower than your max (see [WPM Roles](#wpm-roles))
+
+Use `/rolesclear` to remove all your WPM and Verified roles.
+
+The commands only work in the **#auto-roles** channel. The bot answers with a message that only you can see.
 
 Please be patient with the bot. A single request can take up to 10 or 20 seconds. But, if after this time, nothing happened, it's most likely that the bot crashed. See [Known Issues](#known-issues) for more information.
 
 ## Request Queue
 
-Because of server limitations, the command works with a **queue system**. The bot will tell you the position you are in, and it will send a message whenever your request is being processed. If after 1 min your request is not being processed, try to redo the command or [send me a message](#bugs-issues-suggestions).
+Because of server limitations, the command works with a **queue system**. The bot will tell you the position you are in, and it will update its answer whenever your request is being processed. If after 1 min your request is not being processed, try to redo the command or [send me a message](#bugs-issues-suggestions).
 
 ## Identification
 
@@ -84,7 +91,7 @@ The bot can **remove** a role from you if your profile don't meet the new requir
 
 If you're not happy with your WPM roles (if you wish to use your average instead of your max), you can specify your requested roles for normal and advanced:
 ```
-!roles https://10fastfingers.com/user/209050/ 150 130
+/roles profile:https://10fastfingers.com/user/209050/ wpm:150 wpm_advanced:130
 ```
 Even though I can have the **170-179 WPM** and the **140-149 WPM (Advanced)** roles with the max detected scores, the command above will give me the **150-159 WPM** and **130-139 WPM (Advanced)** roles.
 
@@ -98,10 +105,10 @@ For now, the competitions are not read by the bot. But it will (soon?) be possib
 
 If your main language (the language in which you did the most tests) is not the language you wish to use for your WPM roles, you can specify it in the command:
 ```
-!roles https://10fastfingers.com/user/209050/ english
+/roles profile:https://10fastfingers.com/user/209050/ language:english
 ```
 
-All languages are supported.
+All languages are supported. The `language` parameter suggests the language names as you type.
 
 ##### Chinese Traditional & Simplified
 
