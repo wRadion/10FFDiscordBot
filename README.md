@@ -29,7 +29,7 @@
 
 - Node.js 18.17 or newer.
 - The bot uses **slash commands**, so the privileged **Message Content Intent** is not needed. The bot must be invited with the `bot` and `applications.commands` scopes. Commands are registered on the guild automatically when the bot starts.
-- Users need the **Use Application Commands** permission in the **#auto-roles** channel. **Send Messages** can be disabled there. The `disable`/`enable` DM admin commands toggle **Use Application Commands** for `@everyone` in that channel.
+- Users can run the commands in any channel where they have the **Use Application Commands** permission; access is controlled only through Discord permissions. The `disable`/`enable` DM admin commands toggle **Use Application Commands** for `@everyone` in the **#auto-roles** channel.
 
 Usage:
 ```
@@ -49,7 +49,7 @@ Optional parameters:
 
 Use `/rolesclear` to remove all your WPM and Verified roles.
 
-The commands only work in the **#auto-roles** channel. The bot answers with a message that only you can see.
+The commands can be used in any channel where you have the **Use Application Commands** permission. The bot answers with a message that only you can see.
 
 Please be patient with the bot. A single request can take up to 10 or 20 seconds. But, if after this time, nothing happened, it's most likely that the bot crashed. See [Known Issues](#known-issues) for more information.
 

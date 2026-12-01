@@ -234,14 +234,9 @@ async function handleInteraction(interaction) {
     return;
   }
 
-  if (process.env.NODE_ENV !== 'production') {
-    // In development, only admins can use the commands (in any channel)
-    if (!isAdmin(user.id)) {
-      await replyError('The bot is currently in development mode');
-      return;
-    }
-  } else if (interaction.channelId !== config.channels.autoRoles) {
-    await replyError(`You can only use the \`/${interaction.commandName}\` command inside the ${autoRolesChannel} channel`);
+  // In development, only admins can use the commands
+  if (process.env.NODE_ENV !== 'production' && !isAdmin(user.id)) {
+    await replyError('The bot is currently in development mode');
     return;
   }
 
